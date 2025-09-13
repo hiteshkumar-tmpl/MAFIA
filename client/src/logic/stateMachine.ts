@@ -136,6 +136,14 @@ export function applyDayElimination(
   eliminatedId: string
 ): GameState {
   const newState = { ...state };
+  
+  // Handle case where no one is eliminated (tie vote)
+  if (eliminatedId === '') {
+    // No elimination - just return the state unchanged
+    return newState;
+  }
+  
+  // Normal elimination
   newState.players = newState.players.map(p =>
     p.id === eliminatedId ? { ...p, alive: false } : p
   );

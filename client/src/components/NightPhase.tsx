@@ -101,7 +101,6 @@ export default function NightPhase({
                     data-testid={`button-mafia-target-${player.id}`}
                   >
                     <span className="font-medium">{player.name}</span>
-                    <span className="text-muted-foreground ml-2">({player.role})</span>
                   </Button>
                 ))}
               </div>
@@ -145,9 +144,6 @@ export default function NightPhase({
                     data-testid={`button-healer-target-${player.id}`}
                   >
                     <span className="font-medium">{player.name}</span>
-                    <span className="text-muted-foreground ml-2">
-                      ({player.role}{player.role === 'Healer' ? ' - You' : ''})
-                    </span>
                   </Button>
                 ))}
               </div>

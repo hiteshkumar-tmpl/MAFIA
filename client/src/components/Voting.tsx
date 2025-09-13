@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { Player, VoteMap } from '../types';
-import { pickOne } from '../utils/rng';
 
 interface VotingProps {
   players: Player[];
@@ -11,76 +10,21 @@ interface VotingProps {
   onComplete: (eliminatedId: string) => void;
 }
 
-interface TieModalProps {
-  tiedPlayers: { player: Player; votes: number }[];
-  onRevote: () => void;
-  onRandomEliminate: () => void;
-}
-
-function TieModal({ tiedPlayers, onRevote, onRandomEliminate }: TieModalProps) {
-  return (
-    <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-      <Card className="w-full max-w-md">
-        <CardContent className="p-6">
-          <h2 className="text-2xl font-bold mb-4 text-center text-destructive">Tie Detected</h2>
-          
-          <div className="mb-6">
-            <p className="text-center mb-4">The following players are tied:</p>
-            <div className="space-y-2">
-              {tiedPlayers.map(({ player, votes }) => (
-                <div
-                  key={player.id}
-                  className="bg-secondary p-3 rounded-md text-center"
-                  data-testid={`tied-player-${player.id}`}
-                >
-                  <span className="font-medium">{player.name}</span>
-                  <span className="text-muted-foreground"> - {votes} votes</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          
-          <div className="space-y-3">
-            <Button
-              onClick={onRevote}
-              className="w-full py-3 font-semibold"
-              data-testid="button-revote"
-            >
-              Revote
-            </Button>
-            <Button
-              onClick={onRandomEliminate}
-              variant="destructive"
-              className="w-full py-3 font-semibold"
-              data-testid="button-random-eliminate"
-            >
-              Random Eliminate
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
 
 export default function Voting({ players, votes, onVote, onComplete }: VotingProps) {
   const [currentVoterIndex, setCurrentVoterIndex] = useState(0);
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
-  const [showTieModal, setShowTieModal] = useState(false);
-  const [tiedPlayers, setTiedPlayers] = useState<{ player: Player; votes: number }[]>([]);
-  const [isRevote, setIsRevote] = useState(false);
-  const [revoteTargets, setRevoteTargets] = useState<string[]>([]);
+  const [showResults, setShowResults] = useState(false);
+  const [voteResults, setVoteResults] = useState<{ player: Player; voteCount: number }[]>([]);
+  const [eliminatedPlayer, setEliminatedPlayer] = useState<Player | null>(null);
+  const [wasTie, setWasTie] = useState(false);
 
   const alivePlayers = players.filter(p => p.alive);
-  const votersLeft = isRevote 
-    ? alivePlayers 
-    : alivePlayers.filter(p => !votes[p.id]);
+  const votersLeft = alivePlayers.filter(p => !votes[p.id]);
   
   const currentVoter = votersLeft[currentVoterIndex];
   
-  const votingTargets = isRevote
-    ? alivePlayers.filter(p => revoteTargets.includes(p.id))
-    : alivePlayers.filter(p => p.id !== currentVoter?.id);
+  const votingTargets = alivePlayers.filter(p => p.id !== currentVoter?.id);
 
   const votesCount = Object.keys(votes).length;
   const totalVoters = alivePlayers.length;
@@ -95,10 +39,11 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
   };
 
   const handleConfirmVote = () => {
-    const nextIndex = currentVoterIndex + 1;
+    // After confirming vote, always reset to first remaining voter
+    const remainingVoters = alivePlayers.filter(p => !votes[p.id] && votes[currentVoter?.id || '']);
     
-    if (nextIndex < votersLeft.length) {
-      setCurrentVoterIndex(nextIndex);
+    if (remainingVoters.length > 0) {
+      setCurrentVoterIndex(0); // Always start from first remaining voter
     } else {
       // All votes cast, tally results
       tallyVotes();
@@ -107,7 +52,7 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
 
   const tallyVotes = () => {
     const voteCount: Record<string, number> = {};
-    const relevantTargets = isRevote ? revoteTargets : alivePlayers.map(p => p.id);
+    const relevantTargets = alivePlayers.map(p => p.id);
     
     // Count votes
     Object.values(votes).forEach(targetId => {
@@ -116,45 +61,36 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
       }
     });
 
+    // Create results array for all players who received votes
+    const results = Object.entries(voteCount).map(([playerId, count]) => ({
+      player: players.find(p => p.id === playerId)!,
+      voteCount: count
+    })).sort((a, b) => b.voteCount - a.voteCount);
+
     // Find maximum votes
     const maxVotes = Math.max(...Object.values(voteCount));
     const topCandidates = Object.entries(voteCount)
       .filter(([_, count]) => count === maxVotes)
       .map(([playerId]) => playerId);
 
+    setVoteResults(results);
+
     if (topCandidates.length === 1) {
       // Clear winner
-      onComplete(topCandidates[0]);
+      setEliminatedPlayer(players.find(p => p.id === topCandidates[0])!);
+      setWasTie(false);
     } else {
-      // Tie detected
-      const tied = topCandidates.map(playerId => ({
-        player: players.find(p => p.id === playerId)!,
-        votes: maxVotes
-      }));
-      setTiedPlayers(tied);
-      setShowTieModal(true);
+      // Tie detected - no elimination per user requirement
+      setEliminatedPlayer(null);
+      setWasTie(true);
     }
+    
+    setShowResults(true);
   };
 
-  const handleRevote = () => {
-    setIsRevote(true);
-    setRevoteTargets(tiedPlayers.map(t => t.player.id));
-    setCurrentVoterIndex(0);
-    setShowTieModal(false);
-    // Clear votes for revote
-    const clearedVotes: VoteMap = {};
-    Object.keys(votes).forEach(voterId => {
-      clearedVotes[voterId] = votes[voterId]; // Keep original votes for non-tied players
-    });
-  };
-
-  const handleRandomEliminate = () => {
-    const randomPlayer = pickOne(tiedPlayers);
-    onComplete(randomPlayer.player.id);
-  };
 
   // Show completion message if all votes are in and we're processing
-  if (!currentVoter && !showTieModal) {
+  if (!currentVoter && !showResults) {
     return (
       <main className="flex-1 px-4 py-6">
         <div className="space-y-6 text-center">
@@ -170,6 +106,84 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
     );
   }
 
+  // Show voting results
+  if (showResults) {
+    const handleContinue = () => {
+      if (eliminatedPlayer) {
+        onComplete(eliminatedPlayer.id);
+      } else {
+        // No elimination due to tie
+        onComplete(''); // Empty string indicates no elimination
+      }
+    };
+
+    return (
+      <main className="flex-1 px-4 py-6">
+        <div className="space-y-6 text-center">
+          <Card>
+            <CardContent className="p-8">
+              <h1 className="text-3xl font-bold mb-4">Voting Results</h1>
+              
+              {wasTie ? (
+                <div className="mb-6">
+                  <div className="text-xl font-semibold text-destructive mb-2" data-testid="text-tie-result">
+                    It's a tie! No one is eliminated.
+                  </div>
+                  <p className="text-muted-foreground">
+                    Multiple players received the same number of votes.
+                  </p>
+                </div>
+              ) : (
+                <div className="mb-6">
+                  <div className="text-xl font-semibold mb-2" data-testid="text-elimination-result">
+                    {eliminatedPlayer?.name} is eliminated!
+                  </div>
+                  <p className="text-muted-foreground">
+                    Received the most votes from the village.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-6">
+              <h3 className="font-semibold text-lg mb-4">Vote Breakdown</h3>
+              <div className="space-y-4">
+                {voteResults.map(({ player, voteCount }) => {
+                  const votersForThisPlayer = alivePlayers.filter(voter => votes[voter.id] === player.id);
+                  return (
+                    <div
+                      key={player.id}
+                      className="p-3 bg-secondary rounded-md"
+                      data-testid={`vote-result-${player.id}`}
+                    >
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="font-medium">{player.name}</span>
+                        <span className="text-accent font-semibold">{voteCount} votes</span>
+                      </div>
+                      <div className="text-sm text-muted-foreground">
+                        Voted for by: {votersForThisPlayer.map(voter => voter.name).join(", ")}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Button
+            onClick={handleContinue}
+            className="w-full py-4 text-lg font-bold"
+            data-testid="button-continue-from-results"
+          >
+            Continue
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <>
       <main className="flex-1 px-4 py-6">
@@ -177,7 +191,7 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
           <div className="text-center">
             <h1 className="text-3xl font-bold mb-2">Day Vote</h1>
             <p className="text-muted-foreground">
-              {isRevote ? "Revote among tied players" : "Pass the phone. Each player taps one suspect."}
+              Pass the phone. Each player taps one suspect.
             </p>
           </div>
 
@@ -187,7 +201,7 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
                 It's <span data-testid="text-current-voter">{currentVoter?.name}</span>'s turn to vote
               </h2>
               <p className="text-muted-foreground">
-                {isRevote ? "Select one of the tied players" : "Select one player to eliminate"}
+                Select one player to eliminate
               </p>
             </CardContent>
           </Card>
@@ -248,13 +262,6 @@ export default function Voting({ players, votes, onVote, onComplete }: VotingPro
         </div>
       </main>
 
-      {showTieModal && (
-        <TieModal
-          tiedPlayers={tiedPlayers}
-          onRevote={handleRevote}
-          onRandomEliminate={handleRandomEliminate}
-        />
-      )}
     </>
   );
 }
