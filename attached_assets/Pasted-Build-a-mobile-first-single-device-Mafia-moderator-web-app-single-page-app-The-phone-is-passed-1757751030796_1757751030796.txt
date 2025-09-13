@@ -1,0 +1,323 @@
+Build a mobile-first, single-device “Mafia” moderator web app (single page app). The phone is passed around; the app acts as the game master. Implement exactly the features and file structure below.
+
+Tech & tooling
+
+Stack: Vite + React + TypeScript (preferred) or React + JS if TS not possible.
+
+State: React state + a small state machine (no Redux).
+
+Styling: Tailwind (or minimal CSS modules if Tailwind unavailable).
+
+No backend required. Everything in-memory.
+
+Ship a runnable MVP in one go.
+
+App name & routes
+
+App name: Mafia (Phone Moderator)
+
+Single route /
+
+Files to create
+src/
+  main.tsx
+  App.tsx
+  styles.css
+  types.ts
+  utils/
+    rng.ts
+    timers.ts
+  logic/
+    rolesConfig.ts
+    stateMachine.ts
+    nightResolver.ts
+  components/
+    Screen.tsx
+    PlayerEntry.tsx
+    RoleReveal.tsx
+    NightPhase.tsx
+    DayPhase.tsx
+    Voting.tsx
+    EndGame.tsx
+
+Data models (types.ts)
+export type RoleName = "Villager" | "Mafia" | "Healer";
+
+export type Player = {
+  id: string;        // uuid
+  name: string;
+  role: RoleName;
+  alive: boolean;
+};
+
+export type GamePhase =
+  | "SETUP"
+  | "ROLE_REVEAL"
+  | "NIGHT"
+  | "DAY"
+  | "VOTING"
+  | "CHECK_WIN"
+  | "END";
+
+export type NightState = {
+  pendingElimination: string | null;  // playerId chosen by Mafia
+  protectedPlayerId: string | null;   // playerId chosen by Healer
+  resolution?: { eliminatedId: string | null; reason: string };
+};
+
+export type VoteMap = Record<string /*voterId*/, string /*targetId*/>;
+
+export type GameState = {
+  players: Player[];
+  phase: GamePhase;
+  dayCount: number;      // starts at 1 after Night 1 resolves
+  night: NightState;
+  votes: VoteMap;
+  winner?: "Village" | "Mafia";
+  winReason?: string;
+};
+
+Role logic (logic/rolesConfig.ts)
+
+Roles supported now: Villager, Mafia, Healer.
+
+Default role mix:
+
+5–6 players: 1 Mafia, 1 Healer, rest Villagers
+
+7–9 players: 2 Mafia, 1 Healer, rest Villagers
+
+10–12 players: 3 Mafia, 1 Healer, rest Villagers
+
+Night order: Mafia → Healer.
+
+Healer can protect self.
+
+If Mafia target === Healer protect → no elimination.
+
+Expose:
+
+export function defaultRoleMix(total: number): Record<RoleName, number>;
+export const nightOrder: RoleName[]; // ["Mafia", "Healer"]
+export function checkWin(alive: Player[]): { winner?: "Village"|"Mafia"; reason?: string } | null;
+
+Night resolver (logic/nightResolver.ts)
+// resolveNight(state: GameState): GameState
+// If protected === target -> no elimination. Otherwise eliminate target.
+// Reset transient night fields afterwards, set resolution on state.night.
+
+State machine (logic/stateMachine.ts)
+
+Allowed transitions strictly:
+
+SETUP → ROLE_REVEAL → NIGHT → DAY → VOTING → CHECK_WIN → NIGHT ... or → END
+
+Export helpers: startGame, nextPhase, applyNightChoice, applyVote, applyDayElimination.
+
+UI copy (exact strings)
+
+Setup / Player Entry
+
+Title: “Add Players”
+
+Hint: “Enter names one by one and tap Add.”
+
+Buttons: Add, Remove, Start Role Reveal
+
+Private Role Reveal (very important)
+
+Flow: For each player in order:
+
+Screen 1: “Pass the phone to <Name>. No one else should look.” Button: I’m <Name>
+
+On tap, show: “You are <ROLE>” + brief role text:
+
+Villager: “No night action. Discuss by day and vote wisely.”
+
+Mafia: “At night, secretly pick a target.”
+
+Healer: “Each night, protect one player (you can protect yourself).”
+
+Auto-hide after 3 seconds with a countdown label Hiding in X…, then show: “Hidden. Pass the phone to the next player.” Button: Next
+
+After last player: Button: Proceed to Night 1
+
+Night Phase
+
+Show: “Night Falls. Everyone close your eyes.”
+
+Step A (Mafia): “Mafia, open your eyes and choose one target.” → list of alive non-Mafia. Button: Confirm Target
+
+Step B (Healer): “Healer, open your eyes and choose one player to protect.” → list of alive (including self). Button: Confirm Protection
+
+Resolving screen text: “Resolving night results…”
+
+Day Phase
+
+If someone died: “<Name> was eliminated last night.”
+
+Else: “No one was eliminated last night.”
+
+Button: Start Voting
+
+Voting
+
+Title: “Day Vote”
+
+Instruction: “Pass the phone. Each player taps one suspect.”
+
+For each alive player in order: Screen text “It’s <Name>’s turn to vote.” → select one alive other player. Button: Cast Vote then Confirm Vote
+
+After tally:
+
+If clear top: “<Name> is eliminated.”
+
+If tie: Show tie modal:
+
+Title: “Tie Detected”
+
+Buttons: Revote (repeat voting only among tied) and Random Eliminate (pick randomly among tied)
+
+Check Win
+
+If winner: go to End screen. Else: increment dayCount if needed and go to next Night.
+
+End
+
+If Village: Title “Village Wins!”, body “All mafia have been eliminated.”
+
+If Mafia: Title “Mafia Wins!”, body “Mafia now control the vote.”
+
+Subtext: Reason: <reason>
+
+Button: Play Again (resets to SETUP)
+
+Player entry and validation
+
+Minimum players: 5. Disable start if fewer.
+
+Prevent empty/duplicate names (trim; case-insensitive duplicates not allowed).
+
+Show inline error under input when invalid.
+
+Role assignment & privacy
+
+Randomly assign based on defaultRoleMix(totalPlayers).
+
+Store roles on players[].
+
+Role Reveal must be private and timed:
+
+Show role for exactly 3 seconds with a visible countdown.
+
+After hide, show neutral “Hidden. Pass the phone…” screen.
+
+Ensure no role persists in UI state after hide (e.g., clear text).
+
+Night interactions (implementation detail)
+
+Mafia choose one target (store state.night.pendingElimination = playerId).
+
+Healer choose one target (store state.night.protectedPlayerId = playerId).
+
+Call resolveNight(state) → sets state.night.resolution.
+
+If resolution.eliminatedId, mark that player alive=false.
+
+Voting implementation
+
+Iterate through alive players in a fixed list order each day.
+
+Each voter selects exactly one alive target (cannot vote for self).
+
+Store in state.votes[voterId] = targetId.
+
+After all votes:
+
+Create tally map, find max.
+
+If one max → eliminate that player.
+
+If tie → show tie modal with the two options:
+
+Revote only among tied players as valid targets (all alive players still vote).
+
+Random resolve among tied (fair random from rng.ts).
+
+Win conditions
+
+After night elimination and after day elimination, run checkWin(alivePlayers).
+
+Village wins if mafia count = 0.
+
+Mafia wins if mafia count ≥ non-mafia count.
+
+Utilities
+
+rng.ts: shuffle<T>(arr), pickOne<T>(arr)
+
+timers.ts: sleep(ms), countdown helper for role reveal label.
+
+UX details
+
+Mobile-first layout; large tap targets.
+
+Keep lists vertically scrollable with big buttons.
+
+Disable buttons until a selection is made.
+
+Simple top bar showing the current phase: Setup · Role Reveal · Night · Day · Voting
+
+Accessibility
+
+Buttons reachable via keyboard.
+
+Announce critical state changes with aria-live="polite" (e.g., elimination messages, countdown).
+
+Edge cases to handle
+
+Attempt to start with <5 players → block with message.
+
+If Mafia fails to pick a target (user backs out) → treat as no kill.
+
+If Healer skips protection → treat as no protection.
+
+If everyone but 1 is dead (should be caught by win check).
+
+Acceptance checklist (must pass)
+
+Can add 5–12 players, unique names only, then start.
+
+Role reveal:
+
+Each player sees role for 3 seconds with countdown.
+
+Role text hides automatically; nothing remains visible.
+
+Night 1:
+
+Mafia can target only alive non-mafia.
+
+Healer can protect any alive (including self).
+
+Protection cancels exact mafia target.
+
+Day:
+
+Correct elimination announcement or “No one was eliminated”.
+
+Voting collects one vote per alive player.
+
+Tie modal offers Revote/Random and both paths work.
+
+Win checks trigger at correct times and show the right end screen.
+
+“Play Again” resets to clean state.
+
+Developer notes
+
+Keep components small and deterministic.
+
+Never log secret roles to console in production build.
+
+Add TODO comments for future roles (Detective) and timers for Day/Night discussions.
